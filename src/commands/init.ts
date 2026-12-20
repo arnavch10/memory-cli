@@ -1,6 +1,8 @@
 import path from "path";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { createFreePort } from "../lib/ports";
+import chalk from "chalk";
+import yoctoSpinner from "yocto-spinner";
 
 const projectFolder = ".memory";
 const configPath = path.join(projectFolder, "config.json");
@@ -15,9 +17,21 @@ async function fileExists(filePath: string): Promise<boolean> {
     }
 }
 
+function success(message: string) {
+    console.log(` ${chalk.green("✓")} ${message}`)
+}
+
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+
 export async function initCommand(options?: boolean): Promise<void>{
 
-    console.log("init ran", options)
+    // DISPLAY
+    console.log(chalk.bold("Epoch Layer - NodentLabs"))
+    console.log()
+    success("init ran")
+    // console.log("init ran", options)
+
     try {
 
         
@@ -56,7 +70,39 @@ export async function initCommand(options?: boolean): Promise<void>{
 
         // checking if the memory folder already exists
         if (createDir !== undefined) {
-            console.log(`${projectFolder} created`)
+            const currentFolderName = path.basename(process.cwd());
+
+            const spinner = yoctoSpinner({ text: "Initalizing..." }).start();
+
+            await delay(800);
+            spinner.text = "Created database...";
+            await delay(600);
+            spinner.stop()
+            const tasks = [
+                `Created ${projectFolder}`,
+                "Created memory.db",
+                "Created config.json",
+                "Created ledger.json",
+                `Detected project - ${currentFolderName}`
+
+            ]
+
+            for (const task of tasks) {
+                await delay(400);
+                success(task);
+            }
+           // success(`Created ${projectFolder}`)
+           // success("Created memory.db")
+           // success("Created config.json")
+           // success(`Detected project - ${currentFolderName}`)
+            console.log()
+            console.log(chalk.bold("Memory Initialized."))
+            console.log()
+            console.log(chalk.dim("Next:"))
+            console.log(`    ${chalk.cyan("memory run")}`)
+            console.log(`    ${chalk.cyan("memory connect <agent>")}`)
+
+            // console.log(`${projectFolder} created`)
         } else {
             console.log(`${projectFolder} already exists`)
         } 
