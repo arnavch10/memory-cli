@@ -1,1 +1,17 @@
-{"version":"0.1.0"}
+{
+  "version": 1,
+  "createdAt": "Wed Jul 08 2026 11:27:02 GMT-0400 (Eastern Daylight Time)",
+  "proxy": {
+    "host": "127.0.0.1",
+    "port": 63727
+  },
+  "memory": {
+    "host": "127.0.0.1",
+    "port": 63728
+  },
+  "upstream": {
+    "anthropic": "https://api.anthropic.com",
+    "openai": "https://api.openai.com/v1"
+  },
+  "agents": {}
+}

@@ -2,6 +2,7 @@
 import { Command } from "commander";
 import { initCommand } from "./commands/init"
 import { runCommand } from "./commands/run"
+import { connectCommand } from "./commands/connect"
 const program = new Command();
 
 program
@@ -16,5 +17,9 @@ program.command("init")
 program.command("run")
     .description("Run project")
     .action(runCommand);
+
+program.command("connect <agent>")
+    .description("Launch proxy agent session")
+    .action(connectCommand)
 
 program.parseAsync();
