@@ -2,7 +2,7 @@ import type { Configuration } from "../../commands/run";
 import type { ToolBuffer } from "../anthropic/buffer";
 import { extractTurnActivity } from "../anthropic/extract";
 import { formatActions } from "../anthropic/format";
-import { createActionsSkeleton } from "../skeleton";
+import { createFileSkeletons } from "../skeleton";
 
 export type AnthropicTokenUsage = {
     inputTokens: number;
@@ -86,8 +86,8 @@ export async function accumulateStream(stream: ReadableStream, config: Configura
         try {
 
             // create ctags skeleton from batch
-            const actionSkeleton = await createActionsSkeleton(batch);
-            const text = formatActions(taskPrompt, activity.reply, actionSkeleton);
+            const files = await createFileSkeletons(batch)
+            const text = formatActions(taskPrompt, activity.reply, batch, files);
             console.log("=== STORING ===\n" + text);
 
 

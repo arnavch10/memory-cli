@@ -1,89 +1,88 @@
-import type { Action } from "./buffer"; // adjust path
+import * as path from "node:path";
+import type { Action } from "./buffer";
+import type { FileSkeleton } from "../skeleton";
+import { renderSym } from "../symbols";
 
-// Pull the ONE meaningful field out of a tool's input.
-// Different tools carry different fields:
-//   Write / Edit / Read / Update -> input.file_path
-//   Bash                 -> input.command
-//   others               -> fall back to something readable
+export const supportedTools = ["Bash", "Write", "Edit", "Update"];
 
+const NARRATION_CAP = 800;    // final assistant message is unbounded and was the
+                              // single largest field in the sample memory
+const RESULT_CAP    = 200;
+const CMD_CAP       = 100;
 
-const supportedTools = [
-  "Bash",
-  "Write",
-  "Edit",
-  "Update"
-]
-
-
-function describeInput(action: Action): string {
-    const i = action.input ?? {};
-    if (i.file_path) return i.file_path;
-    if (i.command)   return i.command;
-    return JSON.stringify(i).slice(0, 120);  // last-resort readable form
+function describeInput(a: Action, root: string): string {
+  const i = a.input ?? {};
+  if (i.file_path) return path.relative(root, i.file_path) || i.file_path;
+  if (i.command)   return "`" + String(i.command).slice(0, CMD_CAP) + "`";
+  return JSON.stringify(i).slice(0, 120);
 }
 
-export function formatActions(prompt: string, narration: string, actions: Action[]): string {
-    // Build a human-readable block. Example target output:
-    //
-    //   User request: build an F1 app
-    //   Agent narration: I'll scaffold the frontend and backend.
-    //   Actions taken:
-    //   - Write frontend/src/Dashboard.jsx → success
-    //   - Bash "npm test" → FAILED: 3 tests failed (auth.test.ts)
-    //
-      const lines: string[] = [];
-      lines.push(`User request: ${prompt}`);
-      if (narration) lines.push(`Agent narration: ${narration}`);
-      if (actions.length) {
-        lines.push("Actions taken:");
-        for (const a of actions) {
-          const what = describeInput(a);
+export function formatActions(
+  prompt: string,
+  narration: string,
+  actions: Action[],
+  files: FileSkeleton[],
+  root: string = process.cwd(),
+): string {
+  const lines: string[] = [];
+  lines.push(`User request: ${prompt}`);
 
-          // outcome of tool call
-          const outcome = a.isError
-            ? `FAILED: ${(a.result ?? "").slice(0, 200)}`
-            : `success${a.result ? ": " + a.result.slice(0, 200) : ""}`;
-          // only push tools that matter to qwen: bash, edit, write, update?
-          if (supportedTools.includes(a.tool)) {
-            lines.push(`- ${a.tool} ${what} → ${outcome}`);
-          } else {
-            continue 
-          }
-          if (a.tool === "Write") {
-            // remove content from write
-            const content: any = a.input?.content
-            const allLines = content.split("\n")
-            const firstLines = allLines.slice(0, 150);
-            const removedCount = allLines.length - firstLines.length
-            let write = firstLines.join("\n")
-            if (removedCount > 0) {
-              write = write + `\n[truncated: ${removedCount} more lines]`;
-            }
-            lines.push(`- ${a.tool} ${what} write -> ${write}`)
+  if (narration) {
+    const n = narration.length > NARRATION_CAP
+      ? narration.slice(0, NARRATION_CAP) + " […]"
+      : narration;
+    lines.push(`Agent narration: ${n}`);
+  }
 
-          } else if(a.tool === "Edit") {
-            const before = a.input?.old_string;
-            const after = a.input?.new_string;
-            lines.push(`- ${a.tool} ${what} edit -> before: ${before} after: ${after}`)
+  // ---- timeline: ONE line per action, no symbols, no success boilerplate.
+  // Today format.ts pushes two lines per Write/Edit, the first carrying
+  // "success: File created successfully at: /Users/... (file state is current
+  // in your context …)" — ~35 tokens of Claude Code boilerplate per action.
+  // Success needs no explanation; only failure carries signal.
+  const timeline: string[] = [];
+  for (const a of actions) {
+    if (!supportedTools.includes(a.tool)) continue;
+    const what = describeInput(a, root);
+    const line = a.isError
+      ? `- ${a.tool} ${what} → FAILED: ${(a.result ?? "").slice(0, RESULT_CAP)}`
+      : `- ${a.tool} ${what}`;
+    // collapse consecutive repeats: "- Edit foo.ts ×3"
+    const last = timeline[timeline.length - 1];
+    if (last === line) timeline.push("dedup");        // marker, resolved below
+    else timeline.push(line);
+  }
+  if (timeline.length) {
+    lines.push("Actions:");
+    let i = 0;
+    while (i < timeline.length) {
+      let n = 1;
+      while (timeline[i + n] === "dedup") n++;
+      lines.push(n > 1 ? `${timeline[i]} ×${n}` : timeline[i]!);
+      i += n;
+    }
+  }
 
-
-            // might not need update
-          } else if(a.tool === "Update") {
-            const update: any = a.input?.update;
-            lines.push(`- ${a.tool} ${what} update -> ${update}`)
-
-          } else if (a.tool === "Bash") {
-            const result: any = a.input?.commands;
-            lines.push(`- ${a.tool} ${what} update -> ${result}`)
-          }
-
+  // ---- one block per file. First sighting = skeleton; afterwards = diff.
+  if (files.length) {
+    lines.push("Files:");
+    for (const f of files) {
+      if (!f.diff) {
+        lines.push(`${f.path}${f.created ? " [new]" : ""}`);
+        for (const t of f.skeleton.tops) {
+          lines.push(`  ${t.kind} ${t.name}` +
+            (t.members.length ? ": " + t.members.join(", ") : "") +
+            (t.hiddenMembers ? ` (+${t.hiddenMembers} more)` : ""));
         }
+        if (f.skeleton.hiddenTops) lines.push(`  (+${f.skeleton.hiddenTops} more symbols)`);
+      } else {
+        lines.push(f.path);
+        for (const s of f.diff.added)   lines.push(`  + ${renderSym(s)}`);
+        for (const s of f.diff.removed) lines.push(`  - ${renderSym(s)}`);
       }
-      const formatted = lines.join("\n");
+    }
+  }
 
-      console.log("=== SENDING TO QWEN ===");
-      console.log(formatted);
-      console.log("=== END QWEN INPUT ===");
-      return formatted;
+  const formatted = lines.join("\n");
+  console.log("=== SENDING TO QWEN ===\n" + formatted + "\n=== END QWEN INPUT ===");
+  return formatted;
 }
-
